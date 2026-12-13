@@ -1,0 +1,34 @@
+// Sealed-build init script: disables lint/coverage gates (errorprone, checkstyle,
+// nohttp, spotbugs, jacoco) without touching build.gradle, caps parallel test
+// forks for the CI VM, and prints per-test results plus a per-project TEST SUMMARY line.
+allprojects {
+    afterEvaluate { p ->
+        p.tasks.withType(JavaCompile).configureEach { t ->
+            try {
+                def ep = t.options.extensions.findByName('errorprone')
+                if (ep != null) { ep.enabled = false }
+            } catch (Throwable ignored) { }
+        }
+        p.tasks.matching { t ->
+            def n = t.name.toLowerCase()
+            n.startsWith('checkstyle') || n.contains('nohttp') || n.startsWith('spotbugs') || n.startsWith('jacoco')
+        }.configureEach { t -> t.enabled = false }
+
+        p.tasks.withType(Test).configureEach { t ->
+            def jac = t.extensions.findByName('jacoco')
+            if (jac != null) { jac.enabled = false }
+            def cap = Math.max(1, (int) (Runtime.runtime.availableProcessors() / 2))
+            if (t.maxParallelForks > cap) { t.maxParallelForks = cap }
+            t.testLogging {
+                events 'passed', 'skipped', 'failed'
+                exceptionFormat 'full'
+                showStandardStreams false
+            }
+            t.afterSuite { desc, result ->
+                if (!desc.parent) {
+                    println "TEST SUMMARY ${p.path}:${t.name}: ${result.testCount} tests, ${result.successfulTestCount} passed, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped"
+                }
+            }
+        }
+    }
+}
